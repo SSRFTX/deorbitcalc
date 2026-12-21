@@ -269,7 +269,7 @@ with tab6:
 
 with tab7:
     st.header("Possibilistic Compliance Analysis")
-    st.write("Possibility theory approach — no assumed distributions, just what the evidence supports.")
+    st.write("Possibility theory approach. No assumed distributions, just what the evidence supports.")
 
     col1, col2 = st.columns(2)
     with col1:
