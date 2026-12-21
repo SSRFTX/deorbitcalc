@@ -6,6 +6,8 @@ from montecarlo import run_monte_carlo
 from sensitivity import run_sensitivity
 from bayesian import bayesian_update
 from knowledge_graph import build_graph, query_by_regulator
+from decision import find_minimum_sail_area, sail_area_sweep
+from possibility import possibilistic_compliance
 
 st.set_page_config(page_title="DeorbitCalc", layout="wide")
 st.title("DeorbitCalc")
@@ -17,7 +19,7 @@ mass = st.sidebar.number_input("Satellite Mass (kg)", 1.0, 10000.0, 150.0, step=
 area = st.sidebar.number_input("Drag Sail Area (m²)", 0.1, 100.0, 10.0, step=0.5)
 Cd_mean = st.sidebar.slider("Drag Coefficient (Cd)", 1.0, 4.0, 2.2, step=0.1)
 n_runs = st.sidebar.selectbox("Monte Carlo Runs", [100, 500, 1000, 2000], index=1)
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["Single Decay", "Monte Carlo", "Sensitivity", "Bayesian Update", "Knowledge Graph"])
+tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs(["Single Decay", "Monte Carlo", "Sensitivity", "Bayesian Update", "Knowledge Graph", "Decision Intelligence", "Possibilistic Analysis"])
 with tab1:
     st.header("Deterministic Decay Simulation")
     result = simulate_decay(altitude, Cd_mean, area, mass)
@@ -213,3 +215,95 @@ with tab5:
     for src, tgt, data in G.edges(data=True):
         rel = data.get("relation", "?")
         st.text(f"{src} --[{rel}]--> {tgt}")
+
+with tab6:
+    st.header("Decision Intelligence")
+    st.write("Find the minimum drag sail area needed for FCC 5-year compliance.")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        d_altitude = st.number_input("Altitude (km)", value=500.0, min_value=200.0, max_value=1000.0, step=10.0, key="d_alt")
+        d_mass = st.number_input("Satellite Mass (kg)", value=150.0, min_value=1.0, max_value=10000.0, step=10.0, key="d_mass")
+    with col2:
+        d_Cd = st.number_input("Drag Coefficient (Cd)", value=2.2, min_value=0.1, max_value=4.0, step=0.1, key="d_cd")
+        d_confidence = st.slider("Confidence Target", min_value=0.80, max_value=0.99, value=0.95, step=0.01, key="d_conf")
+
+    d_years = st.number_input("Compliance Window (years)", value=5.0, min_value=1.0, max_value=25.0, step=1.0, key="d_years")
+
+    if st.button("Find Minimum Sail Area", key="d_run"):
+        with st.spinner("Running binary search across Monte Carlo simulations..."):
+            result = find_minimum_sail_area(
+                altitude_km=d_altitude,
+                mass=d_mass,
+                Cd_mean=d_Cd,
+                compliance_years=d_years,
+                confidence=d_confidence,
+                n_runs=500,
+            )
+
+        if result["feasible"]:
+            st.success(result["message"])
+            r1, r2, r3 = st.columns(3)
+            r1.metric("Recommended Sail Area", f"{result['recommended_area_m2']:.1f} m²")
+            r2.metric("Compliance Achieved", f"{result['compliance_fraction']:.1%}")
+            r3.metric("Mean Lifetime", f"{result['mean_lifetime']:.2f} yr")
+        else:
+            st.error(result["message"])
+
+        st.subheader("Compliance vs Sail Area")
+        with st.spinner("Running sail area sweep..."):
+            sweep = sail_area_sweep(
+                altitude_km=d_altitude,
+                mass=d_mass,
+                Cd_mean=d_Cd,
+                compliance_years=d_years,
+                n_runs=500,
+            )
+
+        import pandas as pd
+        df = pd.DataFrame(sweep)
+        df.columns = ["Area (m²)", "Compliance", "Mean Lifetime (yr)", "P95 Lifetime (yr)"]
+
+        st.line_chart(df, x="Area (m²)", y="Compliance")
+        st.dataframe(df, use_container_width=True)
+
+with tab7:
+    st.header("Possibilistic Compliance Analysis")
+    st.write("Possibility theory approach — no assumed distributions, just what the evidence supports.")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        p_altitude = st.number_input("Altitude (km)", value=500.0, min_value=200.0, max_value=1000.0, step=10.0, key="p_alt")
+        p_mass = st.number_input("Satellite Mass (kg)", value=150.0, min_value=1.0, max_value=10000.0, step=10.0, key="p_mass")
+    with col2:
+        p_area = st.number_input("Sail Area (m²)", value=2.0, min_value=0.1, max_value=50.0, step=0.5, key="p_area")
+        p_years = st.number_input("Compliance Window (years)", value=5.0, min_value=1.0, max_value=25.0, step=1.0, key="p_years")
+
+    if st.button("Run Possibilistic Analysis", key="p_run"):
+        with st.spinner("Computing possibility and necessity of compliance..."):
+            result = possibilistic_compliance(
+                altitude_km=p_altitude,
+                mass=p_mass,
+                A_eff=p_area,
+                compliance_years=p_years,
+            )
+
+        r1, r2, r3 = st.columns(3)
+        r1.metric("Possibility", f"{result['possibility']:.2f}")
+        r2.metric("Necessity", f"{result['necessity']:.2f}")
+        r3.metric("Epistemic Gap", f"{result['epistemic_gap']:.2f}")
+
+        st.info(
+            "**Possibility** = Can the satellite comply? (optimistic bound)\n\n"
+            "**Necessity** = Must it comply no matter what? (conservative bound)\n\n"
+            "**Epistemic Gap** = Uncertainty that probabilistic analysis hides"
+        )
+
+        st.subheader("Alpha-Cut Analysis")
+        import pandas as pd
+        df = pd.DataFrame(result["alpha_results"])
+        df = df[["alpha", "best_lifetime", "worst_lifetime"]]
+        df.columns = ["Alpha Level", "Best Case (yr)", "Worst Case (yr)"]
+
+        st.line_chart(df, x="Alpha Level", y=["Best Case (yr)", "Worst Case (yr)"])
+        st.dataframe(df, use_container_width=True)
