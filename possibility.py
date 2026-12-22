@@ -1,11 +1,11 @@
 """
 Module 9 -- Possibilistic Compliance Analysis
 Instead of assuming probability distributions (Gaussian/bell-curve, lognormal),
-this module uses possibility distributions (trapezoidal) and computes possibility and necesssity of compliance.
+this module uses possibility distributions (trapezoidal) and computes possibility and necessity of compliance.
 """
 
 import numpy as np
-from decay import simulate_decay
+from decision import fast_lifetimes, sail_area_sweep
 
 
 def trapezoidal(x, a, b, c, d):
@@ -45,49 +45,40 @@ def possibilistic_compliance(
     alt_c: float = 3.0,
     alt_d: float = 10.0,
 ):
-    alpha_levels = np.linspace(0, 1, n_alpha)
-    results = []
-
-    for alpha in alpha_levels:
+    def lifetime_bounds(alpha):
         rho_lo, rho_hi = alpha_cut(rho_a, rho_b, rho_c, rho_d, alpha)
         Cd_lo, Cd_hi = alpha_cut(Cd_a, Cd_b, Cd_c, Cd_d, alpha)
         alt_lo, alt_hi = alpha_cut(alt_a, alt_b, alt_c, alt_d, alpha)
-        worst_result = simulate_decay(
-            altitude_km + alt_hi,
-            Cd_lo,
-            A_eff,
-            mass,
-            density_multiplier=rho_lo
-        )
-        worst_lifetime = worst_result["lifetime_years"] if isinstance(worst_result, dict) else worst_result
-        best_result = simulate_decay(
-            altitude_km + alt_lo,
-            Cd_hi,
-            A_eff,
-            mass,
-            density_multiplier=rho_hi
-        )
-        best_lifetime = best_result["lifetime_years"] if isinstance(best_result, dict) else best_result
+        best = float(fast_lifetimes(altitude_km + alt_lo, Cd_hi, A_eff, mass, rho_hi))
+        worst = float(fast_lifetimes(altitude_km + alt_hi, Cd_lo, A_eff, mass, rho_lo))
+        return best, worst
 
+    results = []
+    for alpha in np.linspace(0, 1, n_alpha):
+        best_lifetime, worst_lifetime = lifetime_bounds(alpha)
         results.append({
-            "alpha": round(alpha, 2),
+            "alpha": round(float(alpha), 2),
             "best_lifetime": best_lifetime,
             "worst_lifetime": worst_lifetime,
             "best_complies": best_lifetime <= compliance_years,
             "worst_complies": worst_lifetime <= compliance_years,
         })
-    if all(r["best_complies"] for r in results):
-        possibility = 1.0
-    else:
-        possibility = 0.0
-        for r in results:
-            if r["best_complies"]:
-                possibility = r["alpha"]
-    necessity = 0.0
-    for r in reversed(results):
-        if not r["worst_complies"]:
-            break
-        necessity = r["alpha"]
+
+    def highest_alpha(condition):
+        if condition(*lifetime_bounds(1.0)):
+            return 1.0
+        if not condition(*lifetime_bounds(0.0)):
+            return 0.0
+        low, high = 0.0, 1.0
+        while high - low > 0.002:
+            mid = (low + high) / 2.0
+            if condition(*lifetime_bounds(mid)):
+                low = mid
+            else:
+                high = mid
+        return (low + high) / 2.0
+    possibility = highest_alpha(lambda best, worst: best <= compliance_years)
+    necessity = 1.0 - highest_alpha(lambda best, worst: worst > compliance_years)
 
     return {
         "possibility": round(possibility, 2),
@@ -120,23 +111,15 @@ def print_possibilistic_report(result):
 
 
 if __name__ == "__main__":
-    print("Scenario: 150 kg satellite at 500 km, 2 m² sail")
-    print("Compare this to the probabilistic result of 98.4% compliance\n")
-
+    print("Scenario: 150 kg satellite at 500 km, 2 m^2 sail\n")
     result = possibilistic_compliance(
-        altitude_km=500,
-        mass=150,
-        A_eff=2.0,
-        compliance_years=5.0,
+        altitude_km=500, mass=150, A_eff=2.0, compliance_years=5.0
     )
     print_possibilistic_report(result)
+    mc = sail_area_sweep(altitude_km=500, mass=150, compliance_years=5.0, areas=[2.0])[0]
 
     print("\nInterpretation:")
-    print(f"  Probabilistic Monte Carlo says: 98.4% compliance")
-    print(f"  Possibilistic analysis says:")
-    print(f"    - Possibility of compliance: {result['possibility']}")
-    print(f"      (compliance IS possible at this level)")
-    print(f"    - Necessity of compliance: {result['necessity']}")
-    print(f"      (compliance is GUARANTEED only at this level)")
-    print(f"    - The gap of {result['epistemic_gap']} is epistemic uncertainty")
-    print(f"      that the 98.4% number hides from you")
+    print(f"  Monte Carlo compliance:     {mc['compliance_fraction']:.1%}")
+    print(f"  Possibility of compliance:  {result['possibility']:.2f}")
+    print(f"  Necessity of compliance:    {result['necessity']:.2f}")
+    print(f"  Epistemic gap:              {result['epistemic_gap']:.2f}")
