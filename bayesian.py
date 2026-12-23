@@ -5,7 +5,7 @@ def bayesian_update(prior_lifetimes, observed_decay_rate, predicted_decay_rate, 
     sigma = abs(observed_decay_rate) * uncertainty
     if sigma == 0:
         sigma = 0.1
-    likelihoods = np.exp(-0.5 * ((predicted_decay_rate - observed_decay_rate) / sigma)) ** 2
+    likelihoods = np.exp(-0.5 * ((predicted_decay_rate - observed_decay_rate) / sigma) ** 2)
     weights = likelihoods / np.sum(likelihoods)
     posterior_mean = np.average(prior_lifetimes, weights=weights)
     posterior_var = np.average((prior_lifetimes - posterior_mean) ** 2, weights=weights)
@@ -15,7 +15,7 @@ def bayesian_update(prior_lifetimes, observed_decay_rate, predicted_decay_rate, 
     ess = 1.0 / np.sum(weights ** 2)
     return {
         "posterior_mean": posterior_mean, 
-        "posterior_std": posterior_mean, 
+        "posterior_std": posterior_std, 
         "posterior_p5": np.percentile(posterior_samples, 5), 
         "posterior_p50": np.percentile(posterior_samples, 50), 
         "posterior_p95": np.percentile(posterior_samples, 95), 
