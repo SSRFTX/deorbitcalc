@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# GCAT catalog, downloaded by pick_satellites.py
+satcat.tsv
