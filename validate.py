@@ -32,7 +32,6 @@ def validate(row):
     p5, median, p95 = np.percentile(
         fast_lifetimes(alt, Cd, area, mass, density), [5, 50, 95]
     )
-    # Alpha = 0 gives the widest range the possibility analysis allows
     widest = possibilistic_compliance(altitude_km=altitude, mass=mass, A_eff=area)
     widest = widest["alpha_results"][0]
     return {

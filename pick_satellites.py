@@ -18,8 +18,6 @@ CATALOG = "satcat.tsv"
 OUTPUT = "satellites.csv"
 PER_GROUP = 15
 SEED = 42
-
-# The whole flight must fit inside the window. Both windows are 4 years long.
 GROUPS = {
     "quiet Sun": (date(2017, 1, 1), date(2020, 12, 31)),
     "active Sun": (date(2022, 1, 1), date(2025, 12, 31)),
@@ -31,7 +29,6 @@ NEEDED = ["Satcat", "Launch_Tag", "Type", "Name", "SDate", "DDate", "Status", "M
 
 
 def parse_date(text):
-    """GCAT dates look like '2019 Mar  4 1210?'. Returns None if the day is missing."""
     match = re.match(r"(\d{4}) ([A-Z][a-z]{2})\s+(\d{1,2})(?!\d)", text.strip())
     if not match or match.group(2) not in MONTHS:
         return None
@@ -64,14 +61,13 @@ def read_catalog():
 
 
 def candidate(row):
-    """Return a satellites.csv row if this satellite passes every rule, else None."""
-    if not row.get("Type", "").startswith("P"):       # payloads only
+    if not row.get("Type", "").startswith("P"):      
         return None
-    if row["Status"].rstrip("?") != "R":              # R = natural decay, no deorbit burn
+    if row["Status"].rstrip("?") != "R":           
         return None
-    if row["Motor"] not in ("", "-"):                 # no thrusters listed
+    if row["Motor"] not in ("", "-"):           
         return None
-    if "?" in row["MassFlag"]:                        # skip estimated masses
+    if "?" in row["MassFlag"]:                 
         return None
     mass, length, width = number(row["Mass"]), number(row["Length"]), number(row["Diameter"])
     perigee, apogee = number(row["Perigee"]), number(row["Apogee"])
@@ -80,18 +76,17 @@ def candidate(row):
     if not (0.7 <= mass <= 15 and 0.08 <= width <= 0.25 and 0.08 <= length <= 0.4):
         return None
     span = number(row["Span"])
-    if span and span > 1.5 * length:                  # fold-out parts make area uncertain
+    if span and span > 1.5 * length:          
         return None
-    if not row["Satcat"].isdigit():                   # must have a real tracking number
+    if not row["Satcat"].isdigit():                
         return None
-    if perigee < 380 or apogee > 430 or apogee - perigee > 40:   # same altitude band, nearly circular
+    if perigee < 380 or apogee > 430 or apogee - perigee > 40: 
         return None
     released, start, decay = (parse_date(row[c]) for c in ("SDate", "ODate", "DDate"))
     if None in (released, start, decay):
         return None
     if not 0 <= (start - released).days <= 60 or (decay - start).days < 60:
         return None
-    # Average shadow of a tumbling box = surface area / 4
     area = (2 * width * width + 4 * width * length) / 4
     return {
         "name": row["Name"], "norad_id": row["Satcat"], "start_date": start.isoformat(),
@@ -115,7 +110,7 @@ def main():
         pool = [c for c in found if c["_start"] >= first and c["_decay"] <= last]
         rng.shuffle(pool)
         batches, picks = set(), []
-        for c in pool:                                # one satellite per release
+        for c in pool:                             
             if c["_batch"] not in batches and len(picks) < PER_GROUP:
                 batches.add(c["_batch"])
                 picks.append(c)
