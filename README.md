@@ -1,88 +1,125 @@
 # DeorbitCalc
  
-**Open-source Monte Carlo simulation tool for satellite deorbit compliance**
+**An open-source tool that estimates whether a satellite will deorbit in time, and how sure we can be.**
  
-DeorbitCalc models satellite orbital decay under uncertainty to help satellite operators assess whether their spacecraft will meet the FCC's 5-year post-mission deorbit rule. It quantifies the probability of compliance across a range of atmospheric, solar, and ballistic coefficient uncertainties.
+DeorbitCalc simulates how a satellite's orbit decays under atmospheric drag. Instead of giving one answer, it shows a range of outcomes and the chance of meeting the FCC's 5-year deorbit rule.
  
-🔗 **Live App:** [deorbitcalc.streamlit.app](https://deorbitcalc.streamlit.app)
+**Live app:** [deorbitcalc.streamlit.app](https://deorbitcalc.streamlit.app)
  
----
+## Why this exists
  
-## Why This Exists
+The FCC's 5-year rule covers the satellites it authorizes that end their missions in low Earth orbit. They must deorbit as soon as practicable, and no later than 5 years after the mission ends.
  
-The FCC now requires all low-Earth orbit satellites to deorbit within 5 years of mission end. But orbital decay is inherently uncertain — it depends on solar activity, atmospheric density, satellite cross-section, and drag characteristics that are difficult to predict precisely. A single-point estimate of decay time is not enough. Operators need to understand the probability distribution of deorbit time to make informed compliance decisions.
+Orbital decay is hard to predict. It depends on solar activity, air density, and the satellite's shape and mass. A single estimate hides that uncertainty, so DeorbitCalc reports how likely compliance is.
  
-DeorbitCalc was built to fill that gap. It grew out of a capstone project at the Yale Young Global Scholars program on eliminating space debris using drag sails, and was developed further after conversations with researchers in the space sustainability community.
+The project grew out of a Yale Young Global Scholars capstone on using drag sails to reduce space debris.
  
-## What It Does
+## What each tab does
  
-DeorbitCalc includes seven deployed modules:
+| Tab | Question it answers |
+| --- | --- |
+| **Single Decay** | How long until re-entry if every input is exactly right? |
+| **Monte Carlo** | If the inputs are uncertain, what is the chance of re-entry within 5 years? |
+| **Sensitivity** | Which uncertain input affects the result most? |
+| **Bayesian Update** | How does the prediction change once we observe the real decay rate? |
+| **Knowledge Graph** | How are example satellites, operators, orbits and regulators connected? |
+| **Decision Intelligence** | What is the smallest drag sail that meets the rule at a chosen confidence level? |
+| **Possibilistic Analysis** | What can we say about compliance without assuming exact probabilities? |
  
-### 1. Atmospheric Modeling (`atmosphere.py`)
-Models atmospheric density as a function of altitude, incorporating solar flux (F10.7) variability and geomagnetic activity. Supports uncertainty ranges across atmospheric parameters.
+The sidebar settings apply to the first four tabs, except that Sensitivity uses its own drag coefficient range. Decision Intelligence and Possibilistic Analysis have their own inputs.
  
-### 2. Orbital Decay Simulation (`decay.py`)
-Propagates satellite orbits forward in time using simplified general perturbation models with atmospheric drag. Tracks altitude over time until reentry.
+### Example
  
-### 3. Monte Carlo Simulation (`montecarlo.py`)
-Runs thousands of decay simulations with randomized input parameters drawn from user-specified uncertainty distributions. Produces probability distributions of deorbit time and compliance likelihood.
+For a 150 kg satellite at 500 km with a drag coefficient of 2.2:
  
-### 4. Sensitivity Analysis (`sensitivity.py`)
-Identifies which input parameters (altitude, mass, drag coefficient, solar flux, etc.) have the greatest impact on deorbit time uncertainty. Helps operators focus mitigation efforts where they matter most.
+- The smallest sail that gives at least 95% compliance within 5 years is about **1.8 m²**.
+- With a 2 m² sail, the probability model gives **98.2%** compliance.
+- For the same 2 m² sail, possibility theory gives a possibility of **1.00** but a necessity of only **0.23**. Compliance is fully plausible, but the evidence does not guarantee it.
  
-### 5. Bayesian Inference (`bayesian.py`)
-Updates decay predictions as new tracking data becomes available. Uses prior distributions on uncertain parameters and updates them with observed orbital data to produce posterior estimates of deorbit time.
+These numbers use the fixed atmosphere table described below.
  
-### 6. Knowledge Graph (`knowledge_graph.py`)
-Maps relationships between deorbit variables — how atmospheric conditions, satellite properties, and orbital parameters interact and influence compliance outcomes.
+## How well does it work?
  
-### 7. Interactive App (`app.py`)
-A Streamlit web application with tabs for each module, allowing users to configure parameters, run simulations, and visualize results interactively.
+I compared the model with 20 small satellites that really re-entered. They all started near 400 km.
  
-### Coming Soon: Decision Intelligence (`decision.py`)
-A decision intelligence module that uses binary search to find the minimum drag sail area needed to meet FCC 5-year deorbit compliance at a user-specified confidence level. Currently in development.
+| | Fixed atmosphere table | Real solar activity (NRLMSIS 2.1) |
+| --- | --- | --- |
+| Typical size of error | 2.22x | **1.35x** |
+| Inside the Monte Carlo 5% to 95% range | 5 of 20 | **17 of 20** |
+| Inside the widest possibility range | 20 of 20 | 20 of 20 |
+| Predicted / actual, quiet Sun | 0.44 | 0.92 |
+| Predicted / actual, active Sun | 2.17 | 0.90 |
  
-## Built With
+A 1.35x error means a typical prediction is about 1.35 times too long or too short. A predicted / actual value of 1.00 would be perfect.
  
-- **Python** — core simulation engine
-- **NumPy / SciPy** — numerical computation and statistical distributions
-- **Streamlit** — interactive web application
-- **Matplotlib / Plotly** — data visualization
-- **NetworkX** — knowledge graph construction
-## Getting Started
+The fixed table predicts re-entry too early when the Sun is quiet and too late when it is active. Using real solar activity removes most of that error.
  
-### Run Locally
+The satellites were chosen from Jonathan McDowell's GCAT catalog using fixed rules and a random seed. Some were then removed, mostly because they had fold-out panels or sails that make their drag area uncertain. `excluded.csv` lists each one and the reason.
+ 
+## Limitations
+ 
+- **The web app uses the fixed atmosphere table.** The solar activity model currently runs only in the validation script.
+- **The solar results use solar activity that was already measured.** Predicting a future re-entry also depends on a solar forecast, so errors would be larger.
+- **Validation covers small satellites near 400 km only.** Larger satellites, higher orbits and drag sails have not been tested against real data.
+- **Orbits are assumed to be circular**, and drag is the only force that changes them.
+- **Lifetimes are capped at 30 years.**
+- **The knowledge graph is a small, hand-built example**, not a regulatory database.
+ 
+This is a learning and research project. It should not be used for a regulatory filing.
+ 
+## Run it yourself
+ 
+You need Python 3 and Git.
  
 ```bash
 git clone https://github.com/SSRFTX/deorbitcalc.git
 cd deorbitcalc
-pip install -r requirements.txt
-streamlit run app.py
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
 ```
  
-### Use the Live App
+To reproduce the validation results:
  
-Visit [deorbitcalc.streamlit.app](https://deorbitcalc.streamlit.app) — no installation required.
+```bash
+python validate.py
+python validate.py --solar
+```
  
-## Background
+## Project files
  
-This project applies concepts from:
+| File | Purpose |
+| --- | --- |
+| `app.py` | Streamlit web app |
+| `atmosphere.py` | Air density: fixed table, and NRLMSIS 2.1 with solar activity |
+| `decay.py` | Orbital decay simulation |
+| `montecarlo.py` | Monte Carlo simulation |
+| `sensitivity.py` | Sobol sensitivity analysis |
+| `bayesian.py` | Bayesian updating |
+| `knowledge_graph.py` | Satellite and regulation graph |
+| `decision.py` | Minimum sail area search |
+| `possibility.py` | Possibility and necessity of compliance |
+| `validate.py` | Comparison with real re-entries |
+| `pick_satellites.py` | Selects validation satellites from GCAT |
+| `satellites.csv`, `excluded.csv` | Satellites used for validation, and those removed |
+| `solar_activity.csv` | Measured and predicted solar activity |
  
-- **Uncertainty Quantification** — propagating parameter uncertainty through simulation
-- **Bayesian Inference** — updating predictions with observed data
-- **Probability Theory** — modeling stochastic atmospheric and orbital processes
-- **Sensitivity Analysis** — identifying key drivers of outcome variance
-- **Knowledge Graphs** — mapping variable relationships in complex systems
-## About the Author
+**Built with:** Python, NumPy, SciPy, Streamlit, Matplotlib, SALib, NetworkX and pymsis.
  
-Built by a high school student in Texas, with an interest in applied mathematics, computational engineering, and space sustainability.
+## Data sources
  
-
-## License
+- Satellite data: [GCAT](https://planet4589.org/space/gcat), J. McDowell, CC-BY. The CURTIS satellite uses data from a Kyutech annual report.
+- Solar activity: [CelesTrak](https://celestrak.org/SpaceData/)
+- Atmosphere model: NRLMSIS 2.1, through [pymsis](https://github.com/SWxTREC/pymsis)
  
-MIT License — see [LICENSE](LICENSE) for details.
+## About the author
+ 
+Built by a high school student in Texas interested in applied mathematics, computing and space sustainability.
  
 ## Contributing
  
-Issues, feature requests, and pull requests are welcome. If you are a researcher or satellite operator interested in collaborating, please open an issue or reach out.
+Issues, suggestions and pull requests are welcome. If you are a researcher or satellite operator and want to collaborate, please open an issue.
+ 
+## License
+ 
+MIT License. See [LICENSE](LICENSE).
  
