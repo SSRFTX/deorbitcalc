@@ -13,8 +13,15 @@ from possibility import possibilistic_compliance
 
 st.set_page_config(page_title="DeorbitCalc", layout="wide")
 st.title("DeorbitCalc")
-st.markdown("**Satellite Deorbit Compliance Calculator**")
-st.markdown("Monte Carlo uncertainty quantification for FCC 5-year " "post-mission disposal rule compliance.")
+st.markdown("**Decision support for satellite deorbit planning**")
+st.markdown(
+    "Will a satellite come down within the FCC's 5-year limit, how sure can we be, "
+    "and how big a drag sail does it need? DeorbitCalc combines orbital decay physics, "
+    "solar activity and several ways of measuring uncertainty to help answer those questions."
+)
+st.caption(
+    "Open source. The solar activity model was tested against 20 real satellites that have re-entered."
+)
 st.sidebar.header("Satellite Parameters")
 altitude = st.sidebar.slider("Initial Altitude (km)", 200, 800, 500, step=10)
 mass = st.sidebar.number_input("Satellite Mass (kg)", 1.0, 10000.0, 150.0, step=10.0)
