@@ -1,12 +1,14 @@
+from datetime import date
 import streamlit as st
 import numpy as np
 import matplotlib.pyplot as plt
-from decay import simulate_decay
+from decay import simulate_decay, solar_lifetimes
+from atmosphere import load_solar_activity
 from montecarlo import run_monte_carlo
 from sensitivity import run_sensitivity
 from bayesian import bayesian_update
 from knowledge_graph import build_graph, query_by_regulator
-from decision import find_minimum_sail_area, sail_area_sweep
+from decision import find_minimum_sail_area, sail_area_sweep, _draw_samples
 from possibility import possibilistic_compliance
 
 st.set_page_config(page_title="DeorbitCalc", layout="wide")
@@ -19,6 +21,18 @@ mass = st.sidebar.number_input("Satellite Mass (kg)", 1.0, 10000.0, 150.0, step=
 area = st.sidebar.number_input("Drag Sail Area (m²)", 0.1, 100.0, 10.0, step=0.5)
 Cd_mean = st.sidebar.slider("Drag Coefficient (Cd)", 1.0, 4.0, 2.2, step=0.1)
 n_runs = st.sidebar.selectbox("Monte Carlo Runs", [100, 500, 1000, 2000], index=1)
+start_date = st.sidebar.date_input("Date it starts falling", date.today(), min_value=date(2006, 1, 1), max_value=date(2035, 1, 1))
+inclination = st.sidebar.slider("Orbit Inclination (degrees)", 0.0, 100.0, 51.6, step=0.1)
+
+
+@st.cache_data(max_entries=50, show_spinner=False)
+def solar_prediction(start_date, altitude, Cd_mean, area, mass, inclination):
+    best = solar_lifetimes(start_date, altitude, Cd_mean, area, mass, inclination=inclination)
+    alts, Cds, densities = _draw_samples(altitude, Cd_mean, 1000, 42)
+    runs = solar_lifetimes(start_date, alts, Cds, area, mass, densities, inclination=inclination)
+    return best, runs
+
+
 tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs(["Single Decay", "Monte Carlo", "Sensitivity", "Bayesian Update", "Knowledge Graph", "Decision Intelligence", "Possibilistic Analysis"])
 with tab1:
     st.header("Deterministic Decay Simulation")
@@ -42,6 +56,29 @@ with tab1:
     ax.legend()
     ax.grid(True, alpha=0.3)
     st.pyplot(fig)
+    st.caption("The result above assumes average solar activity that never changes.")
+
+    st.subheader("Prediction with solar activity")
+    if st.button("Run Solar Prediction"):
+        with st.spinner("Building the atmosphere for each year. This can take a minute..."):
+            best, runs = solar_prediction(start_date, altitude, Cd_mean, area, mass, inclination)
+        solar = load_solar_activity()
+        data_years = (date(solar["last"].year, 1, 1) - start_date).days / 365.25 - 0.1
+
+        def show_years(y):
+            return f"{y:.2f} yr" if y < data_years else f"Over {int(data_years)} yr"
+
+        low, high = np.percentile(runs, [5, 95])
+        col1, col2, col3 = st.columns(3)
+        col1.metric("Best Estimate", show_years(best))
+        likely = show_years(low) if low >= data_years else f"{show_years(low)} to {show_years(high)}"
+        col2.metric("Likely Range (90%)", likely)
+        col3.metric("Chance of Meeting 5-Year Rule", f"{100 * np.mean(runs <= 5.0):.0f}%")
+        if (solar["last_observed"] - start_date).days < min(high, data_years) * 365.25:
+            st.warning(
+                f"Solar activity after {solar['last_observed']} is a forecast, not a measurement. "
+                "The range does not include the chance that the forecast is wrong."
+            )
 
 with tab2:
     st.header("Monte Carlo Uncertainty Analysis")
@@ -238,7 +275,7 @@ with tab6:
                 Cd_mean=d_Cd,
                 compliance_years=d_years,
                 confidence=d_confidence,
-                n_runs=500,
+                n_runs=5000,
             )
 
         if result["feasible"]:
@@ -257,7 +294,7 @@ with tab6:
                 mass=d_mass,
                 Cd_mean=d_Cd,
                 compliance_years=d_years,
-                n_runs=500,
+                n_runs=5000,
             )
 
         import pandas as pd

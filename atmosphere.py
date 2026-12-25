@@ -131,7 +131,7 @@ class SolarAtmosphere:
     def __init__(self, start_date, years, inclination=51.6):
         self.start = start_date
         end = start_date + timedelta(days=int(years * 365.25) + 5)
-        self.end = min(end, load_solar_activity()["last"] - timedelta(days=40))
+        self.end = min(end, date(load_solar_activity()["last"].year, 1, 1) - timedelta(days=8))
         days, tables = [], []
         for year in range(start_date.year, self.end.year + 1):
             offset = (date(year, 1, 1) - start_date).days + DAYS_PER_BIN / 2
