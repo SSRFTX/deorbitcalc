@@ -263,7 +263,11 @@ with tab5:
 with tab6:
     st.header("Decision Intelligence")
     st.write("Find the minimum drag sail area needed for FCC 5-year compliance.")
-
+    st.warning(
+        "This tab assumes average solar activity that never changes. When the Sun is quiet, "
+        "satellites fall more slowly, so the sail may need to be larger than shown here. "
+        "To check a sail size, enter it in the sidebar and use Run Solar Prediction in the Single Decay tab."
+    )
     col1, col2 = st.columns(2)
     with col1:
         d_altitude = st.number_input("Altitude (km)", value=500.0, min_value=200.0, max_value=1000.0, step=10.0, key="d_alt")
