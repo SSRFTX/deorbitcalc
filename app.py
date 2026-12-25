@@ -295,7 +295,7 @@ with tab7:
 
         st.info(
             "**Possibility** = Can the satellite comply? (optimistic bound)\n\n"
-            "**Necessity** = Must it comply no matter what? (conservative bound)\n\n"
+            "**Necessity** = How much our lack of knowledge affects the answer (conservative bound)\n\n"
             "**Epistemic Gap** = Uncertainty that probabilistic analysis hides"
         )
 
