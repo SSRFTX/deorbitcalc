@@ -4,6 +4,9 @@ Validation: compare DeorbitCalc predictions with satellites that really re-enter
 Reads satellites.csv, one row per satellite, with these columns:
 name, norad_id, start_date, start_altitude_km, decay_date, mass_kg, area_m2, source
 Dates are YYYY-MM-DD. start_altitude_km is the mean altitude on start_date.
+
+    python validate.py            fixed atmosphere table
+    python validate.py --solar    NRLMSIS atmosphere with real solar activity
 """
 
 import csv
@@ -11,6 +14,7 @@ import sys
 from datetime import date
 
 import numpy as np
+from decay import solar_lifetimes
 from decision import MAX_YEARS, _draw_samples, fast_lifetimes
 from possibility import possibilistic_compliance
 
@@ -18,7 +22,7 @@ CD_MEAN = 2.2
 N_RUNS = 5000
 
 
-def validate(row):
+def validate(row, solar=False):
     altitude = float(row["start_altitude_km"])
     mass = float(row["mass_kg"])
     area = float(row["area_m2"])
@@ -29,11 +33,18 @@ def validate(row):
         raise ValueError(f"{row['name']}: decay_date must be after start_date")
 
     alt, Cd, density = _draw_samples(altitude, CD_MEAN, N_RUNS, seed=42)
-    p5, median, p95 = np.percentile(
-        fast_lifetimes(alt, Cd, area, mass, density), [5, 50, 95]
-    )
-    widest = possibilistic_compliance(altitude_km=altitude, mass=mass, A_eff=area)
-    widest = widest["alpha_results"][0]
+    if solar:
+        lifetimes = solar_lifetimes(start, alt, Cd, area, mass, density)
+        # The same alpha = 0 extremes as possibility.py: best case, then worst case
+        shortest, longest = solar_lifetimes(
+            start, [altitude - 10, altitude + 10], [3.0, 1.5], area, mass, [3.0, 0.3]
+        )
+    else:
+        lifetimes = fast_lifetimes(alt, Cd, area, mass, density)
+        widest = possibilistic_compliance(altitude_km=altitude, mass=mass, A_eff=area)
+        widest = widest["alpha_results"][0]
+        shortest, longest = widest["best_lifetime"], widest["worst_lifetime"]
+    p5, median, p95 = np.percentile(lifetimes, [5, 50, 95])
     return {
         "name": row["name"],
         "actual": actual,
@@ -43,17 +54,19 @@ def validate(row):
         "ratio": median / actual,
         "capped": median >= MAX_YEARS,
         "in_mc": p5 <= actual <= p95,
-        "in_poss": widest["best_lifetime"] <= actual <= widest["worst_lifetime"],
+        "in_poss": shortest <= actual <= longest,
+        "group": "Quiet Sun" if start.year < 2021 else "Active Sun",
     }
 
 
-def main(path="satellites.csv"):
+def main(path="satellites.csv", solar=False):
     with open(path, newline="", encoding="utf-8-sig") as f:
-        results = [validate(row) for row in csv.DictReader(f) if row["name"].strip()]
+        results = [validate(row, solar) for row in csv.DictReader(f) if row["name"].strip()]
     if not results:
         print("No satellites found in", path)
         return
 
+    print("Atmosphere:", "NRLMSIS with real solar activity" if solar else "fixed table", "\n")
     print(f"{'Satellite':<20}{'Actual':>8}{'Predicted':>11}{'P5 - P95':>16}"
           f"{'Ratio':>8}{'In MC?':>8}{'In Poss?':>10}")
     for r in results:
@@ -69,7 +82,13 @@ def main(path="satellites.csv"):
     print(f"Typical size of error:             {np.exp(np.mean(np.abs(np.log(ratios)))):.2f}x")
     print(f"Inside Monte Carlo P5-P95:         {sum(r['in_mc'] for r in results)}/{n} (about 90% expected)")
     print(f"Inside widest possibility range:   {sum(r['in_poss'] for r in results)}/{n}")
+    for group in ("Quiet Sun", "Active Sun"):
+        ratio = np.array([r["ratio"] for r in results if r["group"] == group])
+        if len(ratio):
+            print(f"{group + ' ratio:':<35}{np.exp(np.mean(np.log(ratio))):.2f}"
+                  f"  ({len(ratio)} satellites, {ratio.min():.2f} to {ratio.max():.2f})")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:2])
+    files = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
+    main(*files[:1], solar="--solar" in sys.argv)

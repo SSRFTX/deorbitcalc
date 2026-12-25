@@ -1,5 +1,5 @@
 import numpy as np
-from atmosphere import get_density
+from atmosphere import SolarAtmosphere, get_density
 
 MU = 3.986004418e14      
 R_EARTH = 6371.0          
@@ -39,6 +39,49 @@ def simulate_decay(altitude_km, Cd, A_eff, mass, dt_hours = 1.0, max_years = 30.
         "altitudes": np.array(altitudes),
         "times_years": np.array(times),
     }
+
+
+def solar_lifetimes(start_date, altitude_km, Cd, A_eff, mass, density_multiplier=1.0,
+                    inclination=51.6, max_years=30.0):
+    """
+    Deorbit lifetime in years with real solar activity, starting on start_date.
+
+    Accepts single numbers or numpy arrays. We step down in altitude and add up
+    the time each step takes. Stepping in altitude instead of time keeps the
+    last few days before re-entry accurate, when the satellite falls fastest.
+    """
+    altitude, Cd, A_eff, mass, density_multiplier = np.broadcast_arrays(
+        *(np.atleast_1d(np.asarray(x, dtype=float))
+          for x in (altitude_km, Cd, A_eff, mass, density_multiplier)))
+    drag_factor = Cd * A_eff / mass * density_multiplier
+    n_steps = max(int((altitude.max() - RE_ENTRY_ALT) / 2.0), 50)
+    step = (altitude - RE_ENTRY_ALT) / n_steps       # km, about 2 or less
+
+    years = 3.0
+    while True:
+        air = SolarAtmosphere(start_date, years, inclination)
+
+        def days_per_km(alt, day):
+            a_m = (alt + R_EARTH) * 1000.0
+            speed = air.density(alt, day) * np.sqrt(MU * a_m) * drag_factor / 1000.0
+            return 1.0 / (speed * 86400.0)
+
+        day = np.zeros_like(altitude)
+        for i in range(n_steps):
+            top = altitude - i * step
+            k1 = days_per_km(top, day)
+            k2 = days_per_km(top - 0.5 * step, day + 0.5 * step * k1)
+            k3 = days_per_km(top - 0.5 * step, day + 0.5 * step * k2)
+            k4 = days_per_km(top - step, day + step * k3)
+            day = day + step / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
+        # If some satellites are still up when the density table ends, make it longer
+        if day.max() < air.max_days or years >= max_years or air.max_days < years * 365:
+            break
+        years = min(years * 2, max_years)
+    lifetimes = np.minimum(day / 365.25, max_years)
+    return lifetimes if lifetimes.size > 1 else float(lifetimes[0])
+
+
 if __name__ == "__main__":
     result = simulate_decay(altitude_km=400,Cd=2.2,A_eff=10.0,mass=150,)
     print(f"Deorbit lifetime:  {result['lifetime_years']:.2f} years")
