@@ -31,7 +31,7 @@ def build_graph():
                        "mass_kg": 150, "has_drag_sail": False},
         "Dove-50": {"type": "satellite", "altitude_km": 475,
                     "mass_kg": 5, "has_drag_sail": False},
-        "DragSail-Demo": {"type": "satellite", "altitude_km": 500,
+        "DragSail-Demo (not a real satellite, just an example)": {"type": "satellite", "altitude_km": 500,
                           "mass_kg": 150, "has_drag_sail": True,
                           "sail_area_m2": 10.0},
     }
