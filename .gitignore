@@ -221,3 +221,6 @@ __marimo__/
 
 # GCAT catalog, downloaded by pick_satellites.py
 satcat.tsv
+
+# Solar Activity Data 
+SW-All.csv
