@@ -6,7 +6,7 @@ Given variables: satellite's mass, altitude, and compliance target.
 from functools import lru_cache
 
 import numpy as np
-from decay import decay_rate, R_EARTH, RE_ENTRY_ALT
+from decay import decay_rate, solar_lifetimes, R_EARTH, RE_ENTRY_ALT
 MAX_YEARS = 30.0
 SECONDS_PER_YEAR = 365.25 * 24 * 3600
 @lru_cache(maxsize=1)
@@ -34,11 +34,22 @@ def _draw_samples(altitude_km, Cd_mean, n_runs, seed):
     return altitude, Cd, density
 
 
-def find_minimum_sail_area(altitude_km: float, mass: float, Cd_mean: float = 2.2, compliance_years: float = 5.0, confidence: float = 0.95, n_runs: int = 5000, area_min: float = 0.5, area_max: float = 50.0, tolerance: float = 0.001, seed: int = 42):
+def _lifetimes(altitude, Cd, area, mass, density, start_date, inclination, max_years):
+    """Solar model if there is a start date, otherwise the fixed atmosphere."""
+    if start_date is None:
+        return fast_lifetimes(altitude, Cd, area, mass, density)
+    return solar_lifetimes(start_date, altitude, Cd, area, mass, density,
+                           inclination=inclination, max_years=max_years)
+
+
+def find_minimum_sail_area(altitude_km: float, mass: float, Cd_mean: float = 2.2, compliance_years: float = 5.0, confidence: float = 0.95, n_runs: int = 5000, area_min: float = 0.5, area_max: float = 50.0, tolerance: float = 0.01, seed: int = 42, start_date=None, inclination: float = 51.6, max_years: float = MAX_YEARS):
     altitude, Cd, density = _draw_samples(altitude_km, Cd_mean, n_runs, seed)
 
-    def evaluate(area):
-        lifetimes = fast_lifetimes(altitude, Cd, area, mass, density)
+    def evaluate(area, stop_after=compliance_years + 0.5):
+        # The search only needs to know if each run meets the limit, so it can
+        # stop just after it. The final answer uses max_years instead.
+        lifetimes = _lifetimes(altitude, Cd, area, mass, density,
+                               start_date, inclination, min(stop_after, max_years))
         return lifetimes, np.mean(lifetimes <= compliance_years)
 
     _, best_compliance = evaluate(area_max)
@@ -74,7 +85,7 @@ def find_minimum_sail_area(altitude_km: float, mass: float, Cd_mean: float = 2.2
             f"{confidence:.0%} compliance within {compliance_years} years."
         )
 
-    lifetimes, compliance = evaluate(area)
+    lifetimes, compliance = evaluate(area, max_years)
     return {
         "feasible": True,
         "recommended_area_m2": float(area),
@@ -88,13 +99,14 @@ def find_minimum_sail_area(altitude_km: float, mass: float, Cd_mean: float = 2.2
     }
 
 
-def sail_area_sweep(altitude_km: float, mass: float, Cd_mean: float = 2.2, compliance_years: float = 5.0, n_runs: int = 5000, areas: list = None, seed: int = 42):
+def sail_area_sweep(altitude_km: float, mass: float, Cd_mean: float = 2.2, compliance_years: float = 5.0, n_runs: int = 5000, areas: list = None, seed: int = 42, start_date=None, inclination: float = 51.6, max_years: float = MAX_YEARS):
     if areas is None:
         areas = [1, 2, 5, 8, 10, 15, 20, 30, 40, 50]
     altitude, Cd, density = _draw_samples(altitude_km, Cd_mean, n_runs, seed)
     results = []
     for a in areas:
-        lifetimes = fast_lifetimes(altitude, Cd, a, mass, density)
+        lifetimes = _lifetimes(altitude, Cd, a, mass, density,
+                               start_date, inclination, max_years)
         results.append({
             "area_m2": a,
             "compliance_fraction": np.mean(lifetimes <= compliance_years),

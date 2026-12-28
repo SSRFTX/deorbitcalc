@@ -40,6 +40,22 @@ def solar_prediction(start_date, altitude, Cd_mean, area, mass, inclination):
     return best, runs
 
 
+def solar_data_years(start_date):
+    """Years from start_date until the solar forecast ends."""
+    last = load_solar_activity()["last"]
+    return (date(last.year, 1, 1) - start_date).days / 365.25 - 0.1
+
+
+@st.cache_data(max_entries=50, show_spinner=False)
+def solar_decision(start_date, inclination, altitude, mass, Cd_mean, years, confidence):
+    settings = dict(altitude_km=altitude, mass=mass, Cd_mean=Cd_mean, compliance_years=years, n_runs=5000)
+    solar = dict(start_date=start_date, inclination=inclination, max_years=min(30.0, solar_data_years(start_date)))
+    result = find_minimum_sail_area(confidence=confidence, **settings, **solar)
+    fixed = find_minimum_sail_area(confidence=confidence, **settings)
+    sweep = sail_area_sweep(**settings, **solar)
+    return result, fixed, sweep
+
+
 tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs(["Single Decay", "Monte Carlo", "Sensitivity", "Bayesian Update", "Knowledge Graph", "Decision Intelligence", "Possibilistic Analysis"])
 with tab1:
     st.header("Deterministic Decay Simulation")
@@ -70,7 +86,7 @@ with tab1:
         with st.spinner("Building the atmosphere for each year. This can take a minute..."):
             best, runs = solar_prediction(start_date, altitude, Cd_mean, area, mass, inclination)
         solar = load_solar_activity()
-        data_years = (date(solar["last"].year, 1, 1) - start_date).days / 365.25 - 0.1
+        data_years = solar_data_years(start_date)
 
         def show_years(y):
             return f"{y:.2f} yr" if y < data_years else f"Over {int(data_years)} yr"
@@ -263,10 +279,9 @@ with tab5:
 with tab6:
     st.header("Decision Intelligence")
     st.write("Find the minimum drag sail area needed for FCC 5-year compliance.")
-    st.warning(
-        "This tab assumes average solar activity that never changes. When the Sun is quiet, "
-        "satellites fall more slowly, so the sail may need to be larger than shown here. "
-        "To check a sail size, enter it in the sidebar and use Run Solar Prediction in the Single Decay tab."
+    st.caption(
+        f"Uses the solar activity model for a satellite that starts falling on {start_date} at "
+        f"{inclination:.1f} degrees inclination. Change both in the sidebar."
     )
     col1, col2 = st.columns(2)
     with col1:
@@ -279,41 +294,47 @@ with tab6:
     d_years = st.number_input("Compliance Window (years)", value=5.0, min_value=1.0, max_value=25.0, step=1.0, key="d_years")
 
     if st.button("Find Minimum Sail Area", key="d_run"):
-        with st.spinner("Running binary search across Monte Carlo simulations..."):
-            result = find_minimum_sail_area(
-                altitude_km=d_altitude,
-                mass=d_mass,
-                Cd_mean=d_Cd,
-                compliance_years=d_years,
-                confidence=d_confidence,
-                n_runs=5000,
+        d_data_years = solar_data_years(start_date)
+        if d_years >= d_data_years:
+            st.error(
+                f"The solar forecast only covers {d_data_years:.1f} years after {start_date}. "
+                "Choose a shorter compliance window or an earlier start date."
             )
-
-        if result["feasible"]:
-            st.success(result["message"])
-            r1, r2, r3 = st.columns(3)
-            r1.metric("Recommended Sail Area", f"{result['recommended_area_m2']:.1f} m²")
-            r2.metric("Compliance Achieved", f"{result['compliance_fraction']:.1%}")
-            r3.metric("Mean Lifetime", f"{result['mean_lifetime']:.2f} yr")
         else:
-            st.error(result["message"])
+            with st.spinner("Testing sail sizes with the solar model. This can take a minute..."):
+                result, fixed, sweep = solar_decision(
+                    start_date, inclination, d_altitude, d_mass, d_Cd, d_years, d_confidence
+                )
 
-        st.subheader("Compliance vs Sail Area")
-        with st.spinner("Running sail area sweep..."):
-            sweep = sail_area_sweep(
-                altitude_km=d_altitude,
-                mass=d_mass,
-                Cd_mean=d_Cd,
-                compliance_years=d_years,
-                n_runs=5000,
-            )
+            if result["feasible"]:
+                st.success(result["message"])
+                r1, r2, r3 = st.columns(3)
+                r1.metric("Recommended Sail Area", f"{result['recommended_area_m2']:.1f} m²")
+                r2.metric("Compliance Achieved", f"{result['compliance_fraction']:.1%}")
+                r3.metric("Mean Lifetime", f"{result['mean_lifetime']:.2f} yr")
+            else:
+                st.error(result["message"])
 
-        import pandas as pd
-        df = pd.DataFrame(sweep)
-        df.columns = ["Area (m²)", "Compliance", "Mean Lifetime (yr)", "P95 Lifetime (yr)"]
+            if fixed["feasible"]:
+                st.write(
+                    f"For comparison, a model with average solar activity that never changes "
+                    f"would recommend {fixed['recommended_area_m2']:.1f} m²."
+                )
+            last_observed = load_solar_activity()["last_observed"]
+            if (last_observed - start_date).days < d_years * 365.25:
+                st.warning(
+                    f"Solar activity after {last_observed} is a forecast. If the Sun is quieter "
+                    "than forecast, the sail would need to be larger than shown here."
+                )
 
-        st.line_chart(df, x="Area (m²)", y="Compliance")
-        st.dataframe(df, use_container_width=True)
+            st.subheader("Compliance vs Sail Area")
+            import pandas as pd
+            df = pd.DataFrame(sweep)
+            df.columns = ["Area (m²)", "Compliance", "Mean Lifetime (yr)", "P95 Lifetime (yr)"]
+
+            st.line_chart(df, x="Area (m²)", y="Compliance")
+            st.dataframe(df, use_container_width=True)
+            st.caption(f"Lifetimes are cut off at {min(30.0, d_data_years):.1f} years.")
 
 with tab7:
     st.header("Possibilistic Compliance Analysis")
