@@ -4,12 +4,15 @@ Validation: compare DeorbitCalc predictions with satellites that really re-enter
 Reads satellites.csv, one row per satellite, with these columns:
 name, norad_id, start_date, start_altitude_km, decay_date, mass_kg, area_m2, source
 Dates are YYYY-MM-DD. start_altitude_km is the mean altitude on start_date.
+An inclination_deg column is optional. Without it, 51.6 degrees is used.
 
     python validate.py            fixed atmosphere table
     python validate.py --solar    NRLMSIS atmosphere with real solar activity
+    python validate.py satellites_high.csv --solar    a different list
 """
 
 import csv
+import re
 import sys
 from datetime import date
 
@@ -28,16 +31,18 @@ def validate(row, solar=False):
     area = float(row["area_m2"])
     start = date.fromisoformat(row["start_date"].strip())
     decay = date.fromisoformat(row["decay_date"].strip())
+    inclination = float(row.get("inclination_deg") or 51.6)
+    group = re.search(r"\((.+)\)", row["source"])
     actual = (decay - start).days / 365.25
     if actual <= 0:
         raise ValueError(f"{row['name']}: decay_date must be after start_date")
 
     alt, Cd, density = _draw_samples(altitude, CD_MEAN, N_RUNS, seed=42)
     if solar:
-        lifetimes = solar_lifetimes(start, alt, Cd, area, mass, density)
+        lifetimes = solar_lifetimes(start, alt, Cd, area, mass, density, inclination)
         # The same alpha = 0 extremes as possibility.py: best case, then worst case
         shortest, longest = solar_lifetimes(
-            start, [altitude - 10, altitude + 10], [3.0, 1.5], area, mass, [3.0, 0.3]
+            start, [altitude - 10, altitude + 10], [3.0, 1.5], area, mass, [3.0, 0.3], inclination
         )
     else:
         lifetimes = fast_lifetimes(alt, Cd, area, mass, density)
@@ -55,7 +60,7 @@ def validate(row, solar=False):
         "capped": median >= MAX_YEARS,
         "in_mc": p5 <= actual <= p95,
         "in_poss": shortest <= actual <= longest,
-        "group": "Quiet Sun" if start.year < 2021 else "Active Sun",
+        "group": group.group(1) if group else "other",
     }
 
 
@@ -82,10 +87,10 @@ def main(path="satellites.csv", solar=False):
     print(f"Typical size of error:             {np.exp(np.mean(np.abs(np.log(ratios)))):.2f}x")
     print(f"Inside Monte Carlo P5-P95:         {sum(r['in_mc'] for r in results)}/{n} (about 90% expected)")
     print(f"Inside widest possibility range:   {sum(r['in_poss'] for r in results)}/{n}")
-    for group in ("Quiet Sun", "Active Sun"):
+    for group in dict.fromkeys(r["group"] for r in results):
         ratio = np.array([r["ratio"] for r in results if r["group"] == group])
         if len(ratio):
-            print(f"{group + ' ratio:':<35}{np.exp(np.mean(np.log(ratio))):.2f}"
+            print(f"{group[0].upper() + group[1:] + ' ratio:':<35}{np.exp(np.mean(np.log(ratio))):.2f}"
                   f"  ({len(ratio)} satellites, {ratio.min():.2f} to {ratio.max():.2f})")
 
 

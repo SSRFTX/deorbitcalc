@@ -4,28 +4,46 @@ Pick real, re-entered CubeSats from GCAT and write them to satellites.csv.
 Data from GCAT (J. McDowell, planet4589.org/space/gcat), CC-BY licence.
 The rules below are fixed before any prediction is run, and the final choice is
 random with a fixed seed, so nobody can pick only satellites that fit the model.
+
+    python pick_satellites.py           380 to 430 km  -> satellites.csv
+    python pick_satellites.py --high    450 to 550 km  -> satellites_high.csv
 """
 
 import csv
 import os
 import random
 import re
+import sys
 import urllib.request
 from datetime import date
 
 URL = "https://planet4589.org/space/gcat/tsv/cat/satcat.tsv"
 CATALOG = "satcat.tsv"
-OUTPUT = "satellites.csv"
 PER_GROUP = 15
 SEED = 42
-GROUPS = {
-    "quiet Sun": (date(2017, 1, 1), date(2020, 12, 31)),
-    "active Sun": (date(2022, 1, 1), date(2025, 12, 31)),
-}
+HIGH = "--high" in sys.argv
+if HIGH:
+    OUTPUT = "satellites_high.csv"
+    LOWEST, HIGHEST = 450, 550
+    # Released by the end of 2018, so nearly all have had time to come down.
+    # Picking recent ones would only find those that fell unusually fast.
+    FIRST, LAST = date(2006, 1, 1), date(2018, 12, 31)
+    GROUPS = {
+        "450-500 km": lambda c: c["start_altitude_km"] < 500,
+        "500-550 km": lambda c: c["start_altitude_km"] >= 500,
+    }
+else:
+    OUTPUT = "satellites.csv"
+    LOWEST, HIGHEST = 380, 430
+    FIRST, LAST = date(2017, 1, 1), date(2025, 12, 31)
+    GROUPS = {
+        "quiet Sun": lambda c: c["_decay"] <= date(2020, 12, 31),
+        "active Sun": lambda c: c["_start"] >= date(2022, 1, 1) and c["_decay"] <= date(2025, 12, 31),
+    }
 MONTHS = {m: i + 1 for i, m in enumerate(
     "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
 NEEDED = ["Satcat", "Launch_Tag", "Type", "Name", "SDate", "DDate", "Status", "Motor",
-          "Mass", "MassFlag", "Length", "Diameter", "Span", "ODate", "Perigee", "Apogee"]
+          "Mass", "MassFlag", "Length", "Diameter", "Span", "ODate", "Perigee", "Apogee", "Inc"]
 
 
 def parse_date(text):
@@ -61,9 +79,11 @@ def read_catalog():
 
 
 def candidate(row):
-    if not row.get("Type", "").startswith("P"):      
+    """The satellite's details if it passes every rule, otherwise None."""
+    if not row.get("Type", "").startswith("P"):
         return None
-    if row["Status"].rstrip("?") != "R":           
+    in_orbit = row["Status"].rstrip("?") == "O"
+    if row["Status"].rstrip("?") != "R" and not in_orbit:
         return None
     if row["Motor"] not in ("", "-"):           
         return None
@@ -71,7 +91,8 @@ def candidate(row):
         return None
     mass, length, width = number(row["Mass"]), number(row["Length"]), number(row["Diameter"])
     perigee, apogee = number(row["Perigee"]), number(row["Apogee"])
-    if None in (mass, length, width, perigee, apogee):
+    inclination = number(row["Inc"])
+    if None in (mass, length, width, perigee, apogee) or (HIGH and inclination is None):
         return None
     if not (0.7 <= mass <= 15 and 0.08 <= width <= 0.25 and 0.08 <= length <= 0.4):
         return None
@@ -80,18 +101,21 @@ def candidate(row):
         return None
     if not row["Satcat"].isdigit():                
         return None
-    if perigee < 380 or apogee > 430 or apogee - perigee > 40: 
+    if perigee < LOWEST or apogee > HIGHEST or apogee - perigee > 40: 
         return None
     released, start, decay = (parse_date(row[c]) for c in ("SDate", "ODate", "DDate"))
-    if None in (released, start, decay):
+    if None in (released, start) or not FIRST <= start <= LAST:
         return None
-    if not 0 <= (start - released).days <= 60 or (decay - start).days < 60:
+    if not 0 <= (start - released).days <= 60:
+        return None
+    if not in_orbit and (decay is None or (decay - start).days < 60):
         return None
     area = (2 * width * width + 4 * width * length) / 4
     return {
         "name": row["Name"], "norad_id": row["Satcat"], "start_date": start.isoformat(),
-        "start_altitude_km": round((perigee + apogee) / 2, 1), "decay_date": decay.isoformat(),
+        "start_altitude_km": round((perigee + apogee) / 2, 1), "decay_date": "" if in_orbit else decay.isoformat(),
         "mass_kg": mass, "area_m2": round(area, 4), "source": "GCAT",
+        "inclination_deg": "" if inclination is None else inclination, "_in_orbit": in_orbit,
         "_batch": (row["Launch_Tag"], released), "_start": start, "_decay": decay,
     }
 
@@ -102,12 +126,14 @@ def main():
             if sum(1 for line in f if line.strip()) > 1:
                 raise SystemExit(f"{OUTPUT} already has satellites. Rename it first to pick again.")
 
-    found = [c for c in map(candidate, read_catalog()) if c]
-    print(f"{len(found)} satellites pass every rule")
+    passed = [c for c in map(candidate, read_catalog()) if c]
+    found = [c for c in passed if not c["_in_orbit"]]
+    print(f"{len(found)} satellites pass every rule and have re-entered")
+    print(f"{len(passed) - len(found)} more pass every other rule but are still in orbit")
     rng = random.Random(SEED)
     chosen = []
-    for group, (first, last) in GROUPS.items():
-        pool = [c for c in found if c["_start"] >= first and c["_decay"] <= last]
+    for group, belongs in GROUPS.items():
+        pool = [c for c in found if belongs(c)]
         rng.shuffle(pool)
         batches, picks = set(), []
         for c in pool:                             
